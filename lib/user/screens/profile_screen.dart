@@ -1,31 +1,53 @@
 import 'package:flutter/material.dart';
-
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'MainNavigationScreen.dart';
+
+import '../../admin/data/firestore/firestore_schema.dart';
+import '../data/shop_providers.dart';
+import '../models/shop_models.dart';
 import '../styles/app_colors.dart';
 import '../styles/app_text_styles.dart';
 import 'edit_profile_screen.dart';
 import 'help_and_support_screen.dart';
 import 'login_screen.dart';
-import 'my_orders_screen.dart';
+// import 'my_orders_screen.dart';
 
-class ProfileScreen extends StatefulWidget {
+class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
-  @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends State<ProfileScreen> {
-  // Profile state variables
-  String initials = 'IV';
-  String username = 'iv';
-  String email = 'ishit@gmail.com';
-  String phone = '+91 12345 67890';
-  int ordersCount = 12;
-  int wishlistCount = 8;
+  String _getInitials(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 'IV';
+    final parts = trimmed.split(RegExp(r'\s+'));
+    if (parts.length == 1) return parts[0][0].toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profileAsync = ref.watch(customerProfileProvider);
+    final orderCountAsync = ref.watch(customerOrderCountProvider);
+    // Watch cart to obtain the list of distinct product items
+    final cartAsync = ref.watch(cartProvider);
+
+    final profile = profileAsync.value ?? <String, dynamic>{};
+    final String name = Fs.stringOf(profile[Fs.name]).isEmpty
+        ? 'Customer'
+        : Fs.stringOf(profile[Fs.name]);
+    final String email = Fs.stringOf(profile[Fs.email]).isEmpty
+        ? 'No email registered'
+        : Fs.stringOf(profile[Fs.email]);
+    final String phone = Fs.stringOf(profile[Fs.phone]).isEmpty
+        ? 'No mobile registered'
+        : Fs.stringOf(profile[Fs.phone]);
+    final String initials = _getInitials(name);
+    final int ordersCount = orderCountAsync.value ?? 0;
+
+    // Distinct product count in cart (e.g. 2 items with quantities 2 & 4 results in 2)
+    final cartList = cartAsync.value ?? <CartEntry>[];
+    final int distinctProductsCount = cartList.length;
+
     return Scaffold(
       backgroundColor: AppColors.white,
       body: SingleChildScrollView(
@@ -41,17 +63,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
                   child: Column(
                     children: [
-                      // Title
                       Text(
                         'My Profile',
                         style: AppTextStyles.pageTitle.copyWith(
                           color: AppColors.white,
                         ),
                       ),
-
                       const SizedBox(height: 20),
 
-                      // Avatar circle with "IV"
+                      // Avatar circle with Initials
                       Container(
                         width: 90,
                         height: 90,
@@ -75,7 +95,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                       // Username
                       Text(
-                        username,
+                        name,
                         style: AppTextStyles.pageTitle.copyWith(
                           color: AppColors.white,
                           fontSize: 20,
@@ -101,7 +121,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
             const SizedBox(height: 24),
 
-            // ================= STATS ROW (NO BOXES) =================
+            // ================= STATS ROW =================
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Row(
@@ -129,7 +149,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
 
-                  // Center vertical divider
                   Container(
                     width: 1,
                     height: 38,
@@ -140,7 +159,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       children: [
                         Text(
-                          wishlistCount.toString().padLeft(2, '0'),
+                          distinctProductsCount.toString().padLeft(2, '0'),
                           style: GoogleFonts.lora(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
@@ -186,7 +205,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) => const EditProfileScreen(),
+                            builder: (context) =>
+                                EditProfileScreen(initialData: profile),
                           ),
                         );
                       },
@@ -202,12 +222,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       title: 'My Orders',
                       subtitle: 'Track orders',
                       onTap: () {
-                        Navigator.push(
+                        final tabController = DefaultTabController.maybeOf(
                           context,
-                          MaterialPageRoute(
-                            builder: (context) => const MyOrdersScreen(),
-                          ),
                         );
+                        if (tabController != null) {
+                          // Switch directly to the Orders tab (Tab index 3)
+                          tabController.animateTo(3);
+                        } else {
+                          // Fallback if opened outside of MainNavigationScreen
+                          Navigator.pushAndRemoveUntil(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) =>
+                                  const MainNavigationScreen(initialIndex: 3),
+                            ),
+                            (route) => false,
+                          );
+                        }
                       },
                     ),
                     Divider(
@@ -236,21 +267,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
             const SizedBox(height: 36),
 
-            // ================= FILLED LOGOUT BUTTON =================
+            // ================= LOGOUT BUTTON =================
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: SizedBox(
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const LoginScreen(),
-                      ),
-                      (route) => false,
-                    );
+                  onPressed: () async {
+                    final authRepo = ref.read(customerAuthRepositoryProvider);
+                    if (authRepo != null) {
+                      await authRepo.signOut();
+                    }
+                    if (context.mounted) {
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const LoginScreen(),
+                        ),
+                        (route) => false,
+                      );
+                    }
                   },
                   style: ElevatedButton.styleFrom(
                     elevation: 0,
@@ -289,7 +326,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // ================= HELPER WIDGET =================
   Widget _buildMenuItem({
     required IconData icon,
     required String title,
