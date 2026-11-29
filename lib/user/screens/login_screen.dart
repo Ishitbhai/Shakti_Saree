@@ -6,6 +6,7 @@ import '../../admin/data/api_exception.dart';
 import '../../admin/data/providers/session_providers.dart';
 import '../../admin/screens/admin_shell.dart';
 import 'MainNavigationScreen.dart';
+import '../data/shop_providers.dart';
 import '../styles/app_colors.dart';
 import '../styles/app_text_styles.dart';
 import 'register_screen.dart';
@@ -65,22 +66,47 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // If no errors, proceed with conditional navigation
     if (_emailError == null && _passwordError == null) {
       if (_isUserLogin) {
-        // User Navigation
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const MainNavigationScreen(initialIndex: 0),
-          ),
-          (route) => false,
-        );
+        _signInCustomer(email, password);
       } else {
         _signInAdmin(email, password);
       }
     }
   }
 
-  // True while an admin sign-in is in flight, to disable the button
+  // True while a sign-in is in flight, to disable the button
   bool _signingIn = false;
+
+  // User Navigation: signs in with Firebase Authentication. Without Firebase
+  // (the tests) there is no sign-in to do, so it goes straight in.
+  Future<void> _signInCustomer(String email, String password) async {
+    final auth = ref.read(customerAuthRepositoryProvider);
+    if (auth != null) {
+      setState(() => _signingIn = true);
+      try {
+        await auth.signIn(email: email, password: password);
+      } on ApiException catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+        return;
+      } finally {
+        if (mounted) setState(() => _signingIn = false);
+      }
+    }
+    if (!mounted) return;
+
+    // One customer's searches are not shown to the next
+    ref.invalidate(recentSearchesProvider);
+
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const MainNavigationScreen(initialIndex: 0),
+      ),
+      (route) => false,
+    );
+  }
 
   // Admin Navigation: signs in with Firebase Authentication and checks the
   // account is an admin before showing AdminShell. Without Firebase (the
