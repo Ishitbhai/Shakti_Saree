@@ -6,13 +6,47 @@ import '../../styles/app_spacing.dart';
 import '../../styles/app_typography.dart';
 import '../common/dashed_border.dart';
 
-/// An image chosen for a listing, held as bytes so the same code paints it on
+/// An image chosen for a listing: one of the app's own pictures, by its path
+/// in the bundle, or a photo held as bytes, so the same code paints it on
 /// mobile, desktop and web without touching `dart:io`.
 class PickedImage {
-  const PickedImage({required this.name, required this.bytes});
+  const PickedImage({required this.name, required Uint8List this.bytes})
+    : assetPath = null;
+
+  /// One of the pictures bundled with the app, such as
+  /// `assets/images/image3.png`.
+  PickedImage.asset(String this.assetPath)
+    : name = assetPath.substring(assetPath.lastIndexOf('/') + 1),
+      bytes = null;
 
   final String name;
-  final Uint8List bytes;
+  final Uint8List? bytes;
+  final String? assetPath;
+}
+
+/// Shown under the picture box while it holds a photo an older record was
+/// uploaded with: a user app that draws pictures from the app's own files
+/// cannot show it, so the admin should pick one from `assets/images/`.
+class SavedPhotoNote extends StatelessWidget {
+  const SavedPhotoNote({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.warningBg,
+        borderRadius: AppRadii.cardRadius,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x3),
+        child: Text(
+          'This is an uploaded photo, which the user app may not show. Tap × '
+          'and choose a picture from assets/images instead.',
+          style: AppTypography.bodySmall.copyWith(color: AppColors.textDark),
+        ),
+      ),
+    );
+  }
 }
 
 /// Dashed drop zone for the product photos.
@@ -24,12 +58,20 @@ class ImageUploadBox extends StatelessWidget {
     super.key,
     this.images = const [],
     this.maxImages = 5,
+    this.prompt = 'Upload product images',
+    this.caption,
     this.onAdd,
     this.onRemove,
   });
 
   final List<PickedImage> images;
   final int maxImages;
+
+  /// What the empty box invites, which is also what a screen reader announces.
+  final String prompt;
+
+  /// The line under [prompt]; the formats and how many, when null.
+  final String? caption;
   final VoidCallback? onAdd;
   final ValueChanged<int>? onRemove;
 
@@ -59,7 +101,7 @@ class ImageUploadBox extends StatelessWidget {
 
   Widget _buildPrompt(BuildContext context) {
     return Semantics(
-      label: 'Upload product images',
+      label: prompt,
       button: true,
       child: Material(
         color: AppColors.transparent,
@@ -75,12 +117,14 @@ class ImageUploadBox extends StatelessWidget {
                 const _AddCircle(size: _button),
                 const SizedBox(height: AppSpacing.x2),
                 Text(
-                  'Upload product images',
+                  prompt,
                   textAlign: TextAlign.center,
                   style: AppTypography.bodySmall,
                 ),
                 Text(
-                  'PNG / JPG  ·  max $maxImages images',
+                  caption ??
+                      'PNG / JPG  ·  max $maxImages '
+                          '${maxImages == 1 ? 'image' : 'images'}',
                   textAlign: TextAlign.center,
                   style: AppTypography.caption.copyWith(
                     color: AppColors.textMuted,
@@ -167,6 +211,13 @@ class _Thumbnail extends StatelessWidget {
   final PickedImage image;
   final VoidCallback? onRemove;
 
+  /// What a thumbnail shows when its picture cannot be drawn.
+  static Widget _broken(BuildContext context, Object error, StackTrace? stack) =>
+      const ColoredBox(
+        color: AppColors.field,
+        child: Icon(Icons.broken_image_outlined),
+      );
+
   @override
   Widget build(BuildContext context) {
     return SizedBox.square(
@@ -177,17 +228,31 @@ class _Thumbnail extends StatelessWidget {
           Positioned.fill(
             child: ClipRRect(
               borderRadius: AppRadii.cardRadius,
-              child: Image.memory(
-                image.bytes,
-                fit: BoxFit.cover,
-                semanticLabel: image.name,
-              ),
+              child: switch (image) {
+                PickedImage(:final bytes?) => Image.memory(
+                  bytes,
+                  fit: BoxFit.cover,
+                  semanticLabel: image.name,
+                  // A saved photo whose bytes are not a picture.
+                  errorBuilder: _broken,
+                ),
+                PickedImage(:final assetPath) => Image.asset(
+                  assetPath ?? '',
+                  fit: BoxFit.cover,
+                  semanticLabel: image.name,
+                  // A file named in the database that this build lacks.
+                  errorBuilder: _broken,
+                ),
+              },
             ),
           ),
           Positioned(
             top: -AppSpacing.x1,
             right: -AppSpacing.x1,
             child: Semantics(
+              // Its own node: otherwise, inside a list, the caption below is
+              // merged into this button and read out as part of its name.
+              container: true,
               label: 'Remove ${image.name}',
               button: true,
               child: Material(

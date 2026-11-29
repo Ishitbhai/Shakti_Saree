@@ -3,17 +3,20 @@ import 'package:flutter/material.dart';
 import '../../styles/app_colors.dart';
 import '../../styles/app_spacing.dart';
 import '../../styles/app_typography.dart';
+import '../../utils/embedded_photo.dart';
 import '../common/async_content.dart';
 import '../common/busy_label.dart';
 import '../common/labelled_field.dart';
 import '../common/swatch_picker.dart';
+import '../products/asset_picture_sheet.dart';
+import '../products/image_upload_box.dart';
 import '../../models/category.dart';
 
 /// Saves the category and answers with what was stored.
 typedef CategorySubmit = Future<Category> Function(Category category);
 
-/// Collects the three things a grouping has: a name, a tint, and whether it
-/// is on offer.
+/// Collects the four things a grouping has: a picture, a name, a tint, and
+/// whether it is on offer.
 ///
 /// A sheet rather than a screen because that is the whole of it — pushing a
 /// full page for one text field would be heavier than the job.
@@ -68,6 +71,11 @@ class _CategoryEditSheetState extends State<CategoryEditSheet> {
   /// Why the last attempt failed, kept so the typed name survives it.
   String? _failure;
 
+  /// The picture as it will be stored: the grouping's own when editing, until
+  /// the admin chooses another or takes it off. Blank once taken off a stored
+  /// grouping, which reads back as no picture.
+  late String? _image = _editing?.image;
+
   @override
   void initState() {
     super.initState();
@@ -88,10 +96,28 @@ class _CategoryEditSheetState extends State<CategoryEditSheet> {
     name: _nameValue,
     swatchIndex: _swatchIndex,
     isHidden: _isHidden,
-    // Carried through: the sheet has no picture control, and rebuilding the
-    // category without this would drop the artwork on every rename.
-    image: _editing?.image,
+    // What the picture box holds: the grouping's own until another is chosen,
+    // or every rename would drop the artwork.
+    image: _image,
   );
+
+  /// Opens the app's own pictures, from `assets/images/`, and takes the one
+  /// chosen.
+  Future<void> _choosePicture() async {
+    final chosen = await AssetPictureSheet.show(context, selected: _image);
+    if (chosen == null || !mounted) return;
+    setState(() => _image = chosen);
+  }
+
+  /// What the picture box shows for [_image]: one of the app's own pictures,
+  /// or the photo an older grouping was saved with.
+  PickedImage? get _boxImage {
+    final image = _image?.trim() ?? '';
+    if (image.isEmpty) return null;
+    if (!EmbeddedPhoto.isEmbedded(image)) return PickedImage.asset(image);
+    final bytes = EmbeddedPhoto.bytesOf(image);
+    return bytes == null ? null : PickedImage(name: 'Saved photo', bytes: bytes);
+  }
 
   Future<void> _submit() async {
     if (!_canSubmit) return;
@@ -149,6 +175,23 @@ class _CategoryEditSheetState extends State<CategoryEditSheet> {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.x5),
+                ImageUploadBox(
+                  images: [?_boxImage],
+                  maxImages: 1,
+                  prompt: 'Choose category picture',
+                  caption: 'From assets/images in the app',
+                  onAdd: _submitting ? null : _choosePicture,
+                  // Blank on a stored grouping, so the save takes the picture
+                  // off rather than leaving the old one.
+                  onRemove: _submitting
+                      ? null
+                      : (_) => setState(() => _image = _isEditing ? '' : null),
+                ),
+                if (EmbeddedPhoto.isEmbedded(_image)) ...[
+                  const SizedBox(height: AppSpacing.x2),
+                  const SavedPhotoNote(),
+                ],
+                const SizedBox(height: AppSpacing.x4),
                 LabelledField(
                   label: 'Name',
                   child: TextField(

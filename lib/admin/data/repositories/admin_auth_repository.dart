@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../api_exception.dart';
 import '../firestore/firestore_schema.dart';
 import '../../models/admin_profile.dart';
+import '../../utils/embedded_photo.dart';
 
 /// Who is signed in to the admin panel.
 class AdminSession {
@@ -98,6 +99,7 @@ class AdminAuthRepository {
       mobile: Fs.stringOf(data[Fs.phone]),
       dateOfBirth: Fs.dateOf(data[Fs.dateOfBirth]),
       gender: Gender.values.where((g) => g.name == gender).firstOrNull,
+      photo: EmbeddedPhoto.bytesOf(Fs.stringOf(data[Fs.image])),
     );
   }
 

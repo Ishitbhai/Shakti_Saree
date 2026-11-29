@@ -146,8 +146,8 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Add question'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(_field('Question'), question);
-      await tester.enterText(_field('Answer'), answer);
+      await tester.enterText(_field('Subject'), question);
+      await tester.enterText(_field('Message'), answer);
       await tester.pumpAndSettle();
     }
 
@@ -213,7 +213,7 @@ void main() {
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(_field('Answer'), 'Delivery is free this month.');
+      await tester.enterText(_field('Message'), 'Delivery is free this month.');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
@@ -229,7 +229,7 @@ void main() {
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(_field('Question'), 'What does delivery cost?');
+      await tester.enterText(_field('Subject'), 'What does delivery cost?');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
@@ -274,6 +274,21 @@ void main() {
       expect(find.text(_delivery), findsNothing);
       expect(find.byType(FaqTile), findsNWidgets(5));
       expect(find.text('Question deleted'), findsOneWidget);
+    });
+
+    testWidgets('the offer to undo goes away by itself', (tester) async {
+      await openSupport(tester);
+      await open(tester, _delivery);
+      await tapDelete(tester, _delivery);
+      await tester.tap(_inDialog('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsOneWidget);
+
+      await tester.pump(HelpSupportScreen.undoWindow);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Undo'), findsNothing);
+      expect(await _stored(tester), hasLength(5));
     });
 
     testWidgets('undo puts it back where it was', (tester) async {

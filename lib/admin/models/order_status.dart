@@ -48,8 +48,15 @@ enum OrderStatus {
 
   /// How this status reads as a step that has happened, rather than as a
   /// state the order is in — 'Order Placed' rather than 'New'.
-  String get timelineLabel =>
-      this == OrderStatus.isNew ? 'Order Placed' : label;
+  ///
+  /// Accepting an order paid for up front confirms its payment. On cash on
+  /// delivery no money has changed hands yet, so it confirms only the order.
+  String timelineLabel({bool cashOnDelivery = false}) => switch (this) {
+    OrderStatus.isNew => 'Order Placed',
+    OrderStatus.accepted =>
+      cashOnDelivery ? 'Order Confirmed' : 'Payment Confirmed',
+    _ => label,
+  };
 
   /// The happy path in order, from New through to Delivered.
   ///

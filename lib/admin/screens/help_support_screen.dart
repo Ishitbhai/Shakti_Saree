@@ -91,6 +91,8 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
           SnackBar(
             content: const Text('Question deleted'),
             duration: HelpSupportScreen.undoWindow,
+            // A bar with an action otherwise stays until it is dismissed.
+            persist: false,
             action: SnackBarAction(
               label: 'Undo',
               onPressed: () async {
@@ -106,9 +108,10 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
           ),
         );
     } catch (error) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(AsyncContent.messageFor(error))),
-      );
+      // At once, rather than queued behind an earlier offer to undo.
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(AsyncContent.messageFor(error))));
     }
   }
 
@@ -150,47 +153,47 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
     );
   }
 
-  /// The queries customers have sent in, above the FAQs. Nothing at all
-  /// while there are none, so the screen reads as it always has.
-  List<Widget> _ticketSection(AsyncValue<List<SupportTicket>> tickets) {
-    return tickets.when(
-      loading: () => const [],
-      error: (error, _) => [
-        AsyncMessage(
-          text: AsyncContent.messageFor(error),
-          onRetry: () => ref.invalidate(supportTicketsProvider),
-        ),
-      ],
-      data: (loaded) => loaded.isEmpty
-          ? const []
-          : [
-              Text(
-                'Customer Queries (${Formatters.count(loaded.length)})',
-                style: AppTypography.sectionTitle,
-              ),
-              const SizedBox(height: AppSpacing.x3),
-              for (final ticket in loaded) ...[
-                FaqTile(
-                  // Read-only: the collection has nowhere to keep a reply.
-                  faq: _asFaq(ticket),
-                  isExpanded: ticket.id == _openTicket,
-                  onToggle: () => setState(
-                    () => _openTicket = _openTicket == ticket.id
-                        ? null
-                        : ticket.id,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.x3),
-              ],
-              const SizedBox(height: AppSpacing.x3),
-            ],
-    );
-  }
+  // /// The queries customers have sent in, above the FAQs. Nothing at all
+  // /// while there are none, so the screen reads as it always has.
+  // List<Widget> _ticketSection(AsyncValue<List<SupportTicket>> tickets) {
+  //   return tickets.when(
+  //     loading: () => const [],
+  //     error: (error, _) => [
+  //       AsyncMessage(
+  //         text: AsyncContent.messageFor(error),
+  //         onRetry: () => ref.invalidate(supportTicketsProvider),
+  //       ),
+  //     ],
+  //     data: (loaded) => loaded.isEmpty
+  //         ? const []
+  //         : [
+  //             Text(
+  //               'Customer Queries (${Formatters.count(loaded.length)})',
+  //               style: AppTypography.sectionTitle,
+  //             ),
+  //             const SizedBox(height: AppSpacing.x3),
+  //             for (final ticket in loaded) ...[
+  //               FaqTile(
+  //                 // Read-only: the collection has nowhere to keep a reply.
+  //                 faq: _asFaq(ticket),
+  //                 isExpanded: ticket.id == _openTicket,
+  //                 onToggle: () => setState(
+  //                   () => _openTicket = _openTicket == ticket.id
+  //                       ? null
+  //                       : ticket.id,
+  //                 ),
+  //               ),
+  //               const SizedBox(height: AppSpacing.x3),
+  //             ],
+  //             const SizedBox(height: AppSpacing.x3),
+  //           ],
+  //   );
+  // }
 
   @override
   Widget build(BuildContext context) {
     final faqs = ref.watch(faqsProvider);
-    final tickets = _ticketSection(ref.watch(supportTicketsProvider));
+    // final tickets = _ticketSection(ref.watch(supportTicketsProvider));
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -209,7 +212,7 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.x3),
-            if (tickets.isNotEmpty)
+            // if (tickets.isNotEmpty)
               // Capped, so a long queue of queries cannot push the FAQs off
               // the screen; it scrolls on its own beyond that.
               ConstrainedBox(
@@ -221,7 +224,7 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
                   padding: const EdgeInsets.symmetric(
                     horizontal: HelpSupportScreen._screenPadding,
                   ),
-                  children: tickets,
+                  // children: tickets,
                 ),
               ),
             Padding(

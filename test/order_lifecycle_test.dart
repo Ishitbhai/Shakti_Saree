@@ -56,6 +56,28 @@ class _HangingAccept extends _StubOrders {
   Future<OrderDetail> acceptOrder(String id) => completer.future;
 }
 
+/// Real orders on the list, an accept that hangs until released, and a count
+/// of how often an order's detail was asked for.
+class _SlowAccept extends _StubOrders {
+  _SlowAccept(this.orders);
+
+  final List<Order> orders;
+  final completer = Completer<OrderDetail>();
+  var detailReads = 0;
+
+  @override
+  Future<List<Order>> fetchOrders() async => orders;
+
+  @override
+  Future<OrderDetail> acceptOrder(String id) => completer.future;
+
+  @override
+  Future<OrderDetail> fetchOrderDetail(String id) async {
+    detailReads++;
+    return _detailAt(OrderStatus.accepted);
+  }
+}
+
 class _FailingAccept extends _StubOrders {
   @override
   Future<OrderDetail> acceptOrder(String id) async =>
@@ -154,6 +176,7 @@ OrderDetail _detailAt(
   String? awbNumber,
   String? cancellationReason,
   List<OrderStatus>? history,
+  bool isCashOnDelivery = false,
 }) {
   final reached = history ?? _historyFor(status);
   return OrderDetail(
@@ -163,7 +186,8 @@ OrderDetail _detailAt(
     address: 'Rajkot',
     placedAt: _placedAt,
     status: status,
-    paidVia: 'UPI',
+    paidVia: isCashOnDelivery ? 'Cash on delivery' : 'UPI',
+    isCashOnDelivery: isCashOnDelivery,
     courier: courier,
     awbNumber: awbNumber,
     cancellationReason: cancellationReason,
@@ -229,10 +253,11 @@ void main() {
 
       expect(find.text('Accept Order'), findsOneWidget);
       expect(find.text('Cancel Order'), findsOneWidget);
-      expect(find.text('Invoice'), findsOneWidget);
+      // Taken out: it was never wired to anything.
+      expect(find.text('Invoice'), findsNothing);
     });
 
-    testWidgets('a delivered order offers only the invoice', (tester) async {
+    testWidgets('a delivered order offers nothing further', (tester) async {
       _phone(tester);
 
       await tester.pumpWidget(
@@ -243,7 +268,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Invoice'), findsOneWidget);
+      expect(find.text('Invoice'), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
       expect(find.text('Cancel Order'), findsNothing);
     });
@@ -307,7 +332,7 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(find.text('Accept Order'), findsNothing);
       expect(
-        tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNull,
       );
       expect(
@@ -661,17 +686,65 @@ void main() {
       await show(tester, _detailAt(OrderStatus.isNew));
 
       // The whole flow is laid out, so the admin can see what is coming.
-      for (final label in ['Order Placed', 'Accepted', 'Packed', 'Shipped']) {
+      for (final label in [
+        'Order Placed',
+        'Payment Confirmed',
+        'Packed',
+        'Shipped',
+      ]) {
         expect(find.text(label), findsWidgets, reason: label);
       }
       // Everything after the first step is still to happen.
       expect(find.text('Pending'), findsNWidgets(4));
     });
 
+    Finder inTimeline(String text) => find.descendant(
+      of: find.byType(OrderTimeline),
+      matching: find.text(text),
+    );
+
+    testWidgets('the accepted step reads Payment Confirmed', (tester) async {
+      await show(tester, _detailAt(OrderStatus.accepted));
+
+      expect(inTimeline('Payment Confirmed'), findsOneWidget);
+      expect(inTimeline('Order Confirmed'), findsNothing);
+      expect(inTimeline('Accepted'), findsNothing);
+
+      // Only the step is renamed. The order's status keeps its own name.
+      expect(_pill('Accepted'), findsOneWidget);
+    });
+
+    testWidgets('on cash on delivery it reads Order Confirmed', (tester) async {
+      await show(
+        tester,
+        _detailAt(OrderStatus.accepted, isCashOnDelivery: true),
+      );
+
+      expect(inTimeline('Order Confirmed'), findsOneWidget);
+      expect(inTimeline('Payment Confirmed'), findsNothing);
+      expect(_pill('Accepted'), findsOneWidget);
+    });
+
+    test('cash on delivery is still known after a transition', () async {
+      final repository = _liveRepository();
+      OrderDetail? cash;
+      for (final order in await repository.fetchOrders()) {
+        final detail = await repository.fetchOrderDetail(order.id);
+        if (detail.isCashOnDelivery && detail.status.canCancel) cash = detail;
+      }
+
+      final cancelled = await repository.cancelOrder(
+        cash!.id,
+        reason: 'Out of stock',
+      );
+
+      expect(cancelled.isCashOnDelivery, isTrue);
+    });
+
     testWidgets('steps complete as the order moves', (tester) async {
       await show(tester, _detailAt(OrderStatus.packed));
 
-      // Placed, Accepted and Packed are done; Shipped and Delivered are not.
+      // Placed, Payment Confirmed and Packed are done; the last two are not.
       expect(find.text('Pending'), findsNWidgets(2));
     });
 
@@ -718,7 +791,7 @@ void main() {
 
       // What actually happened, then the cancellation and why.
       expect(find.text('Order Placed'), findsOneWidget);
-      expect(find.text('Accepted'), findsOneWidget);
+      expect(find.text('Payment Confirmed'), findsOneWidget);
       expect(find.text('Cancelled'), findsWidgets);
       expect(find.text('Out of stock'), findsOneWidget);
 
@@ -759,7 +832,7 @@ void main() {
 
       expect(shipped.timeline.map((event) => event.label), [
         'Order Placed',
-        'Accepted',
+        'Payment Confirmed',
         'Packed',
         'Shipped',
         'Delivered',
@@ -792,7 +865,7 @@ void main() {
 
       expect(cancelled.timeline.map((event) => event.label), [
         'Order Placed',
-        'Accepted',
+        'Payment Confirmed',
         'Cancelled',
       ]);
       expect(cancelled.timeline.every((event) => event.isDone), isTrue);
@@ -901,6 +974,67 @@ void main() {
             .onPressed,
         isNotNull,
       );
+    });
+  });
+
+  group('acting from the list', () {
+    testWidgets('Accept on a card moves the order on, and says so', (
+      tester,
+    ) async {
+      _phone(tester);
+      await tester.pumpWidget(_host(const OrdersScreen()));
+      await tester.pumpAndSettle();
+
+      final card = find.byType(OrderCard).first;
+      final id = tester.widget<OrderCard>(card).order.id;
+      await tester.tap(
+        find.descendant(of: card, matching: find.text('Accept')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Order $id accepted.'), findsOneWidget);
+      // Gone from the New tab it was on...
+      expect(find.text(id), findsNothing);
+      // ...and waiting under Accepted, a step further on.
+      await tester.tap(find.text('Accepted'));
+      await tester.pumpAndSettle();
+      final moved = find.ancestor(
+        of: find.text(id),
+        matching: find.byType(OrderCard),
+      );
+      expect(moved, findsOneWidget);
+      expect(
+        find.descendant(of: moved, matching: find.text('Pack')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('View Details waits while a step is on its way', (
+      tester,
+    ) async {
+      _phone(tester);
+      final repository = _SlowAccept(await _liveRepository().fetchOrders());
+      await tester.pumpWidget(_host(const OrdersScreen(), repository));
+      await tester.pumpAndSettle();
+
+      final card = find.byType(OrderCard).first;
+      Finder inCard(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+
+      await tester.tap(inCard('Accept'));
+      await tester.pump();
+      await tester.tap(inCard('View Details'));
+      await tester.pump();
+
+      expect(repository.detailReads, 0);
+
+      repository.completer.complete(_detailAt(OrderStatus.accepted));
+      await tester.pumpAndSettle();
+      await tester.tap(inCard('View Details'));
+      await tester.pumpAndSettle();
+
+      expect(repository.detailReads, 1);
+      expect(find.byType(OrderDetailScreen), findsOneWidget);
     });
   });
 
